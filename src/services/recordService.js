@@ -50,7 +50,59 @@ function paginate(records, page = 0, size = 10) {
   const totalElements = records.length;
   const totalPages    = Math.ceil(totalElements / size) || 1;
   const content       = records.slice(page * size, page * size + size);
-  return { content, totalElements, totalPages, number: page, size, first: page === 0, last: page >= totalPages - 1 };
+  return {
+    content,
+    totalElements,
+    totalPages,
+    number: page,
+    size,
+    first: page === 0,
+    last:  page >= totalPages - 1,
+  };
+}
+
+// ─── Helper: build monthly trend data from actual record dates ────────────────
+function buildMonthlyData(records, numMonths) {
+  const now = new Date();
+  const months = [];
+
+  for (let i = numMonths - 1; i >= 0; i--) {
+    const d     = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const label = d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+
+    const monthRecs = records.filter(r => {
+      const rd = new Date(r.createdAt);
+      return rd.getFullYear() === d.getFullYear() && rd.getMonth() === d.getMonth();
+    });
+
+    months.push({
+      month:        label,
+      count:        monthRecs.length,
+      compliant:    monthRecs.filter(r => r.status === 'COMPLIANT').length,
+      nonCompliant: monthRecs.filter(r => r.status === 'NON_COMPLIANT').length,
+      inProgress:   monthRecs.filter(r => r.status === 'IN_PROGRESS').length,
+      pending:      monthRecs.filter(r => r.status === 'PENDING').length,
+    });
+  }
+
+  return months;
+}
+
+// ─── Helper: avg risk score per category ──────────────────────────────────────
+function buildAvgRiskByCategory(records) {
+  const catMap = {};
+  records.forEach(r => {
+    if (!catMap[r.category]) catMap[r.category] = { sum: 0, count: 0 };
+    catMap[r.category].sum   += r.riskScore || 0;
+    catMap[r.category].count += 1;
+  });
+  return Object.entries(catMap)
+    .map(([name, { sum, count }]) => ({
+      name,
+      avgRisk: Math.round(sum / count),
+      count,
+    }))
+    .sort((a, b) => b.avgRisk - a.avgRisk);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -63,7 +115,10 @@ const recordService = {
   },
 
   // ── GET search (filtered + paginated + sorted) ────────────────────────────
-  async search({ q = '', status = '', from = '', to = '', page = 0, size = 10, sortBy = 'createdAt', sortDir = 'desc' } = {}) {
+  async search({
+    q = '', status = '', from = '', to = '',
+    page = 0, size = 10, sortBy = 'createdAt', sortDir = 'desc',
+  } = {}) {
     await delay();
     const filtered = applyFilters(_records, { q, status, from, to });
     return paginate(applySort(filtered, sortBy, sortDir), page, size);
@@ -121,39 +176,64 @@ const recordService = {
   async getStats({ months = '6' } = {}) {
     await delay(300);
 
-    // Filter to time window for charts
-    const cutoff   = new Date();
-    cutoff.setMonth(cutoff.getMonth() - Number(months));
-    const inWindow = _records.filter(r => new Date(r.createdAt) >= cutoff);
+    const numMonths = Number(months);
 
-    // Use computeStats from mockData
-    const base       = computeStats(inWindow);
-    const totalStats = computeStats(_records);
+    // ── Dynamic monthly breakdown using actual record createdAt dates ───────
+    const byMonth = buildMonthlyData(_records, numMonths);
 
-    // Risk bands for Analytics bonus chart
-    const riskLow    = _records.filter(r => r.riskScore != null && r.riskScore <= 30).length;
-    const riskMedium = _records.filter(r => r.riskScore != null && r.riskScore > 30 && r.riskScore < 70).length;
-    const riskHigh   = _records.filter(r => r.riskScore != null && r.riskScore >= 70).length;
+    // ── Average risk score per category (sorted high → low) ─────────────────
+    const avgRiskByCategory = buildAvgRiskByCategory(_records);
+
+    // ── Risk bands (full dataset) ─────────────────────────────────────────
+    const riskLow    = _records.filter(r => (r.riskScore ?? 0) <= 30).length;
+    const riskMedium = _records.filter(r => (r.riskScore ?? 0) > 30 && (r.riskScore ?? 0) < 70).length;
+    const riskHigh   = _records.filter(r => (r.riskScore ?? 0) >= 70).length;
+
+    // ── Overdue count ─────────────────────────────────────────────────────
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const overdueCount = _records.filter(
+      r => r.dueDate && new Date(r.dueDate) < today && r.status !== 'COMPLIANT',
+    ).length;
+
+    // ── KPI totals from full dataset ──────────────────────────────────────
+    const base = computeStats(_records);
 
     return {
       ...base,
-      // KPI cards always show full dataset totals
-      total:        totalStats.total,
-      compliant:    totalStats.compliant,
-      nonCompliant: totalStats.nonCompliant,
-      inProgress:   totalStats.inProgress,
-      pending:      totalStats.pending,
+      byMonth,
+      avgRiskByCategory,
       riskLow,
       riskMedium,
       riskHigh,
+      overdueCount,
     };
+  },
+
+  // ── GET upcoming due dates (next `days` calendar days, non-compliant) ─────
+  async getUpcoming({ days = 30, limit = 5 } = {}) {
+    await delay(150);
+    const today  = new Date();
+    today.setHours(0, 0, 0, 0);
+    const cutoff = new Date(today.getTime() + days * 24 * 60 * 60 * 1000);
+
+    return _records
+      .filter(r =>
+        r.dueDate &&
+        r.status !== 'COMPLIANT' &&
+        new Date(r.dueDate) >= today &&
+        new Date(r.dueDate) <= cutoff,
+      )
+      .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate))
+      .slice(0, limit)
+      .map(r => ({ ...r }));
   },
 
   // ── Export CSV ────────────────────────────────────────────────────────────
   async exportCSV() {
     await delay(400);
     const headers = ['ID', 'Title', 'Status', 'Category', 'Risk Score', 'Due Date', 'Created At', 'Description'];
-    const rows    = _records.map(r => [
+    const rows = _records.map(r => [
       r.id,
       `"${(r.title       || '').replace(/"/g, '""')}"`,
       r.status,
@@ -163,7 +243,7 @@ const recordService = {
       r.createdAt ? r.createdAt.slice(0, 10) : '',
       `"${(r.description || '').replace(/"/g, '""')}"`,
     ]);
-    const csv  = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
     return new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   },
 };
