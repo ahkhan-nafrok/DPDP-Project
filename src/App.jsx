@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
+import Layout from './components/Layout';
 
 // Pages
 import LoginPage          from './pages/LoginPage';
@@ -12,13 +13,15 @@ import CreateEditFormPage from './pages/CreateEditFormPage';
 import DashboardPage      from './pages/DashboardPage';
 import AnalyticsPage      from './pages/AnalyticsPage';
 
-// ─── Route wrapper: ProtectedRoute + ErrorBoundary ─────────────────────────
+// ─── Route wrapper: ProtectedRoute + Layout + ErrorBoundary ────────────────
 function ProtectedPage({ children }) {
   return (
     <ProtectedRoute>
-      <ErrorBoundary>
-        {children}
-      </ErrorBoundary>
+      <Layout>
+        <ErrorBoundary>
+          {children}
+        </ErrorBoundary>
+      </Layout>
     </ProtectedRoute>
   );
 }
