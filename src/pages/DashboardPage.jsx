@@ -13,10 +13,12 @@ import { useAuth } from '../context/AuthContext';
 const BAR_COLOURS = ['#1B4F8A', '#2563EB', '#3B82F6', '#60A5FA', '#93C5FD', '#BFDBFE'];
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-const riskLabel  = (s) => s >= 70 ? 'High'   : s >= 40 ? 'Medium'  : 'Low';
-const riskColour = (s) => s >= 70 ? 'text-red-600 bg-red-50 border-red-200'
-                        : s >= 40 ? 'text-amber-600 bg-amber-50 border-amber-200'
-                        :           'text-emerald-600 bg-emerald-50 border-emerald-200';
+const riskLabel  = (s) => s >= 70 ? 'High' : s >= 40 ? 'Medium' : 'Low';
+const riskColour = (s) => s >= 70
+  ? 'text-red-600 bg-red-50 border-red-200'
+  : s >= 40
+  ? 'text-amber-600 bg-amber-50 border-amber-200'
+  : 'text-emerald-600 bg-emerald-50 border-emerald-200';
 
 const STATUS_STYLES = {
   COMPLIANT:     'text-emerald-700 bg-emerald-50 border-emerald-200',
@@ -27,14 +29,13 @@ const STATUS_STYLES = {
 
 function daysUntil(dateStr) {
   if (!dateStr) return null;
-  const diff = new Date(dateStr) - new Date();
-  return Math.ceil(diff / (1000 * 60 * 60 * 24));
+  return Math.ceil((new Date(dateStr) - new Date()) / (1000 * 60 * 60 * 24));
 }
 
 function urgencyStyle(days) {
-  if (days < 0)  return { badge: 'bg-red-100 text-red-700',    label: 'Overdue',           dot: 'bg-red-500'    };
-  if (days <= 7) return { badge: 'bg-amber-100 text-amber-700', label: `${days}d left`,    dot: 'bg-amber-500'  };
-  return              { badge: 'bg-blue-50 text-blue-600',     label: `${days}d left`,     dot: 'bg-blue-400'   };
+  if (days < 0)  return { badge: 'bg-red-100 text-red-700',     label: 'Overdue',       dot: 'bg-red-500'   };
+  if (days <= 7) return { badge: 'bg-amber-100 text-amber-700', label: `${days}d left`, dot: 'bg-amber-500' };
+  return              { badge: 'bg-blue-50 text-blue-600',      label: `${days}d left`, dot: 'bg-blue-400'  };
 }
 
 // ── Custom bar tooltip ────────────────────────────────────────────────────────
@@ -51,6 +52,32 @@ const CustomTooltip = ({ active, payload, label }) => {
   );
 };
 
+// ── Risk ring (decorative SVG for compliance banner) ─────────────────────────
+function RiskRing({ rate, size = 88 }) {
+  const r = (size - 10) / 2;
+  const circ = 2 * Math.PI * r;
+  const filled = circ * (rate / 100);
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="flex-shrink-0 drop-shadow-lg">
+      {/* Track */}
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none"
+        stroke="rgba(255,255,255,0.12)" strokeWidth={8} />
+      {/* Fill */}
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none"
+        stroke="rgba(255,255,255,0.90)" strokeWidth={8}
+        strokeDasharray={`${filled} ${circ}`}
+        strokeLinecap="round"
+        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        style={{ transition: 'stroke-dasharray 1s ease' }}
+      />
+      <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central"
+        fill="white" fontSize={18} fontWeight={700}>
+        {rate}%
+      </text>
+    </svg>
+  );
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -63,36 +90,24 @@ export default function DashboardPage() {
   useEffect(() => {
     Promise.all([
       recordService.getStats(),
-      // Fetch records sorted by dueDate to build upcoming deadlines list
       recordService.getAll({ sortBy: 'dueDate', sortDir: 'asc', size: 100 })
         .catch(() => ({ content: [], records: [] })),
     ]).then(([statsData, recordsData]) => {
       setStats(statsData);
-
-      // Support both { content: [] } (Spring Page) and { records: [] } (mock)
       const allRecords = recordsData?.content ?? recordsData?.records ?? [];
-      const now = new Date();
-      const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-
-      const upcomingList = allRecords
-        .filter(r => {
-          if (!r.dueDate) return false;
-          const d = new Date(r.dueDate);
-          // Show overdue + within 30 days, exclude fully compliant
-          return d <= in30Days && r.status !== 'COMPLIANT';
-        })
-        .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate))
-        .slice(0, 5);
-
-      setUpcoming(upcomingList);
+      const in30Days = new Date(Date.now() + 30 * 864e5);
+      setUpcoming(
+        allRecords
+          .filter(r => r.dueDate && new Date(r.dueDate) <= in30Days && r.status !== 'COMPLIANT')
+          .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate))
+          .slice(0, 5)
+      );
     }).finally(() => setLoading(false));
   }, []);
 
   const greet = () => {
     const h = new Date().getHours();
-    if (h < 12) return 'Good morning';
-    if (h < 17) return 'Good afternoon';
-    return 'Good evening';
+    return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   };
 
   if (loading) {
@@ -118,10 +133,22 @@ export default function DashboardPage() {
 
   const avgRisk = stats?.avgRiskScore ?? null;
 
+  // Compliance rate determines banner accent
+  const bannerAccentColour = complianceRate >= 70
+    ? 'rgba(52,211,153,0.85)'
+    : complianceRate >= 40
+    ? 'rgba(251,191,36,0.85)'
+    : 'rgba(248,113,113,0.85)';
+
+  const avgRiskAccent = avgRisk == null ? 'white'
+    : avgRisk >= 70 ? '#fca5a5'
+    : avgRisk >= 40 ? '#fde68a'
+    : '#6ee7b7';
+
   return (
     <div className="space-y-6">
 
-      {/* ── Welcome bar ─────────────────────────────────────────────── */}
+      {/* ── Welcome bar ───────────────────────────────────────────── */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-xl font-bold text-gray-900">
@@ -135,122 +162,182 @@ export default function DashboardPage() {
         </div>
         <button
           onClick={() => navigate('/records/new')}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#1B4F8A] text-white text-sm font-semibold rounded-xl hover:bg-[#163d6b] transition-colors min-h-[44px]"
+          className="inline-flex items-center gap-2 px-4 py-2.5 text-white text-sm font-semibold rounded-xl min-h-[44px] transition-all duration-200 hover:scale-[1.03] active:scale-[0.98]"
+          style={{
+            background: 'linear-gradient(135deg, #1B4F8A 0%, #2563eb 100%)',
+            boxShadow: '0 4px 14px rgba(27,79,138,0.35)',
+          }}
         >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
+          </svg>
           + New Record
         </button>
       </div>
 
-      {/* ── 5 KPI cards ─────────────────────────────────────────────── */}
+      {/* ── 5 KPI cards ───────────────────────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
         <KpiCard
           title="Total Records"
           value={stats?.total}
           icon="📋"
-          bgClass="bg-blue-50"
-          colorClass="text-[#1B4F8A]"
+          accent="blue"
           trendLabel="All compliance items"
         />
         <KpiCard
           title="Compliant"
           value={stats?.compliant}
           icon="✅"
-          bgClass="bg-emerald-50"
-          colorClass="text-emerald-600"
+          accent="green"
           trendLabel={`${complianceRate}% compliance rate`}
         />
         <KpiCard
           title="Non-Compliant"
           value={stats?.nonCompliant}
           icon="⚠️"
-          bgClass="bg-red-50"
-          colorClass="text-red-600"
+          accent="red"
           trendLabel="Requires immediate action"
         />
         <KpiCard
           title="Pending Review"
           value={stats?.pending}
           icon="⏳"
-          bgClass="bg-amber-50"
-          colorClass="text-amber-600"
+          accent="amber"
           trendLabel="Awaiting assessment"
         />
         <KpiCard
           title="In Progress"
           value={stats?.inProgress}
           icon="🔄"
-          bgClass="bg-sky-50"
-          colorClass="text-sky-600"
+          accent="sky"
           trendLabel="Currently being resolved"
         />
       </div>
 
-      {/* ── Compliance + Risk banner ─────────────────────────────────── */}
-      <div className="bg-gradient-to-r from-[#1B4F8A] to-[#1e6ab5] rounded-2xl p-5 text-white">
-        <div className="flex flex-wrap items-center justify-between gap-6">
+      {/* ── Glassmorphic Compliance + Risk banner ─────────────────── */}
+      <div
+        className="relative rounded-3xl overflow-hidden"
+        style={{
+          background: 'linear-gradient(135deg, #0c2340 0%, #163d6b 45%, #1B4F8A 100%)',
+          boxShadow: '0 8px 40px rgba(13,27,46,0.22), 0 2px 8px rgba(13,27,46,0.14)',
+        }}
+      >
+        {/* Mesh blobs */}
+        <div className="absolute inset-0 overflow-hidden pointer-events-none">
+          <div className="absolute -top-10 -left-10 w-48 h-48 rounded-full opacity-20"
+            style={{ background: 'radial-gradient(circle, #3b82f6 0%, transparent 70%)', filter: 'blur(32px)' }} />
+          <div className="absolute -bottom-8 -right-8 w-40 h-40 rounded-full opacity-20"
+            style={{ background: `radial-gradient(circle, ${bannerAccentColour} 0%, transparent 70%)`, filter: 'blur(28px)' }} />
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-20 opacity-10"
+            style={{ background: 'radial-gradient(ellipse, #60a5fa 0%, transparent 70%)', filter: 'blur(20px)' }} />
+        </div>
 
-          {/* Left — compliance rate */}
-          <div>
-            <p className="text-blue-200 text-sm font-medium">Overall Compliance Rate</p>
-            <p className="text-4xl font-bold mt-1">
-              {complianceRate}<span className="text-xl text-blue-200">%</span>
-            </p>
-            <p className="text-blue-200 text-sm mt-1">
-              {stats?.inProgress || 0} items in progress
-            </p>
-          </div>
+        {/* Grid lines overlay */}
+        <div className="absolute inset-0 opacity-[0.03] pointer-events-none"
+          style={{
+            backgroundImage: 'linear-gradient(rgba(255,255,255,1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,1) 1px, transparent 1px)',
+            backgroundSize: '40px 40px',
+          }}
+        />
 
-          {/* Centre — progress bar */}
-          <div className="flex-1 min-w-[140px] max-w-xs">
-            <div className="flex justify-between text-xs text-blue-200 mb-2">
-              <span>0%</span>
-              <span>{stats?.compliant} of {stats?.total} compliant</span>
-              <span>100%</span>
+        <div className="relative px-6 py-6 sm:px-8 sm:py-7">
+          <div className="flex flex-wrap items-center justify-between gap-6">
+
+            {/* Left — Compliance ring + label */}
+            <div className="flex items-center gap-5">
+              <RiskRing rate={complianceRate} size={88} />
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.1em]"
+                  style={{ color: 'rgba(147,196,255,0.70)' }}>
+                  Compliance Rate
+                </p>
+                <p className="text-[28px] font-bold text-white leading-tight mt-0.5">
+                  {stats?.compliant}
+                  <span className="text-base font-normal" style={{ color: 'rgba(255,255,255,0.50)' }}>
+                    {' '}/ {stats?.total} records
+                  </span>
+                </p>
+                <p className="text-[12px] mt-1" style={{ color: 'rgba(147,196,255,0.60)' }}>
+                  {stats?.inProgress || 0} items still in progress
+                </p>
+              </div>
             </div>
-            <div className="w-full h-2.5 bg-white/20 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-white rounded-full transition-all duration-700"
-                style={{ width: `${complianceRate}%` }}
-              />
+
+            {/* Centre — Glassmorphic progress track */}
+            <div className="flex-1 min-w-[180px] max-w-xs hidden sm:block">
+              <div className="flex justify-between text-[11px] mb-2"
+                style={{ color: 'rgba(147,196,255,0.55)' }}>
+                <span>0%</span>
+                <span>{complianceRate}% achieved</span>
+                <span>100%</span>
+              </div>
+              {/* Outer glass track */}
+              <div className="w-full h-3 rounded-full overflow-hidden"
+                style={{ background: 'rgba(255,255,255,0.10)', boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.3)' }}>
+                <div
+                  className="h-full rounded-full transition-all duration-700"
+                  style={{
+                    width: `${complianceRate}%`,
+                    background: `linear-gradient(90deg, rgba(255,255,255,0.6), ${bannerAccentColour})`,
+                    boxShadow: `0 0 10px ${bannerAccentColour}`,
+                  }}
+                />
+              </div>
+              {/* Tick marks */}
+              <div className="flex justify-between mt-1.5">
+                {[0, 25, 50, 75, 100].map(v => (
+                  <span key={v} className="text-[9px]" style={{ color: 'rgba(147,196,255,0.35)' }}>{v}</span>
+                ))}
+              </div>
             </div>
-          </div>
 
-          {/* Right — avg risk score */}
-          <div className="text-right">
-            <p className="text-blue-200 text-sm font-medium">Avg Risk Score</p>
-            <p className={`text-4xl font-bold mt-1 ${
-              avgRisk == null       ? 'text-white'
-              : avgRisk >= 70      ? 'text-red-300'
-              : avgRisk >= 40      ? 'text-amber-300'
-              :                      'text-emerald-300'
-            }`}>
-              {avgRisk ?? '—'}
-            </p>
-            <p className="text-blue-200 text-sm mt-1">
-              {avgRisk != null ? `${riskLabel(avgRisk)} overall risk` : 'No data yet'}
-            </p>
-          </div>
+            {/* Right — Glassmorphic avg-risk pill */}
+            <div
+              className="flex flex-col items-center justify-center rounded-2xl px-6 py-4 text-center flex-shrink-0"
+              style={{
+                background: 'rgba(255,255,255,0.07)',
+                border: '1px solid rgba(255,255,255,0.14)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.12)',
+                minWidth: '120px',
+              }}
+            >
+              <p className="text-[10px] font-bold uppercase tracking-[0.1em] mb-1"
+                style={{ color: 'rgba(147,196,255,0.65)' }}>
+                Avg Risk
+              </p>
+              <p className="text-[38px] font-bold leading-none" style={{ color: avgRiskAccent }}>
+                {avgRisk ?? '—'}
+              </p>
+              <p className="text-[11px] mt-1.5 font-semibold"
+                style={{ color: avgRiskAccent, opacity: 0.8 }}>
+                {avgRisk != null ? `${riskLabel(avgRisk)} risk` : 'No data'}
+              </p>
+            </div>
 
+          </div>
         </div>
       </div>
 
-      {/* ── Charts row ──────────────────────────────────────────────── */}
+      {/* ── Charts row ───────────────────────────────────────────── */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
 
         {/* Bar chart */}
-        <div className="xl:col-span-2 bg-white rounded-2xl border border-gray-100 p-6">
+        <div className="xl:col-span-2 bg-white rounded-2xl border border-gray-100 p-6"
+          style={{ boxShadow: '0 1px 4px rgba(13,27,46,0.06)' }}>
           <div className="flex items-center justify-between mb-5">
             <div>
               <h2 className="text-sm font-bold text-gray-800">Records by Category</h2>
               <p className="text-xs text-gray-400 mt-0.5">
-                {stats?.total} total records across {categoryData.length} categories
+                {stats?.total} records across {categoryData.length} categories
               </p>
             </div>
             <button
               onClick={() => navigate('/analytics')}
               className="text-xs text-[#1B4F8A] hover:underline font-medium"
             >
-              View full analytics →
+              Full analytics →
             </button>
           </div>
           {categoryData.length === 0 ? (
@@ -264,25 +351,10 @@ export default function DashboardPage() {
                 margin={{ top: 5, right: 5, left: -20, bottom: 60 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" vertical={false} />
-                <XAxis
-                  dataKey="name"
-                  tick={{ fontSize: 11, fill: '#9CA3AF' }}
-                  angle={-35}
-                  textAnchor="end"
-                  interval={0}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <YAxis
-                  tick={{ fontSize: 11, fill: '#9CA3AF' }}
-                  tickLine={false}
-                  axisLine={false}
-                  allowDecimals={false}
-                />
-                <Tooltip
-                  content={<CustomTooltip />}
-                  cursor={{ fill: '#F3F4F6', radius: 4 }}
-                />
+                <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#9CA3AF' }}
+                  angle={-35} textAnchor="end" interval={0} tickLine={false} axisLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: '#9CA3AF' }} tickLine={false} axisLine={false} allowDecimals={false} />
+                <Tooltip content={<CustomTooltip />} cursor={{ fill: '#F3F4F6', radius: 4 }} />
                 <Bar dataKey="count" radius={[6, 6, 0, 0]} maxBarSize={48}>
                   {categoryData.map((_, i) => (
                     <Cell key={i} fill={BAR_COLOURS[i % BAR_COLOURS.length]} />
@@ -294,7 +366,8 @@ export default function DashboardPage() {
         </div>
 
         {/* Status breakdown */}
-        <div className="bg-white rounded-2xl border border-gray-100 p-6">
+        <div className="bg-white rounded-2xl border border-gray-100 p-6"
+          style={{ boxShadow: '0 1px 4px rgba(13,27,46,0.06)' }}>
           <h2 className="text-sm font-bold text-gray-800 mb-5">Status Breakdown</h2>
           <div className="space-y-4">
             {[
@@ -303,9 +376,7 @@ export default function DashboardPage() {
               { label: 'In Progress',   value: stats?.inProgress   || 0, colour: 'bg-blue-400',    text: 'text-blue-700'    },
               { label: 'Pending',       value: stats?.pending      || 0, colour: 'bg-amber-400',   text: 'text-amber-700'   },
             ].map(item => {
-              const pct = stats?.total
-                ? Math.round((item.value / stats.total) * 100)
-                : 0;
+              const pct = stats?.total ? Math.round((item.value / stats.total) * 100) : 0;
               return (
                 <div key={item.label}>
                   <div className="flex items-center justify-between mb-1.5">
@@ -337,8 +408,9 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* ── Upcoming Deadlines ───────────────────────────────────────── */}
-      <div className="bg-white rounded-2xl border border-gray-100 p-6">
+      {/* ── Upcoming Deadlines ───────────────────────────────────── */}
+      <div className="bg-white rounded-2xl border border-gray-100 p-6"
+        style={{ boxShadow: '0 1px 4px rgba(13,27,46,0.06)' }}>
         <div className="flex items-center justify-between mb-5">
           <div>
             <h2 className="text-sm font-bold text-gray-800">Upcoming Deadlines</h2>
@@ -346,10 +418,8 @@ export default function DashboardPage() {
               Non-compliant records due within the next 30 days
             </p>
           </div>
-          <button
-            onClick={() => navigate('/records')}
-            className="text-xs text-[#1B4F8A] hover:underline font-medium"
-          >
+          <button onClick={() => navigate('/records')}
+            className="text-xs text-[#1B4F8A] hover:underline font-medium">
             View all →
           </button>
         </div>
@@ -373,12 +443,9 @@ export default function DashboardPage() {
                   onClick={() => navigate(`/records/${record.id}`)}
                   className="flex items-center gap-4 p-4 rounded-xl border border-gray-100 hover:border-blue-200 hover:bg-blue-50/30 cursor-pointer transition-all group"
                 >
-                  {/* Urgency dot */}
                   <div className="flex-shrink-0 flex flex-col items-center gap-1">
                     <span className={`w-2.5 h-2.5 rounded-full ${urgency.dot}`} />
                   </div>
-
-                  {/* Title + meta */}
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-gray-800 truncate group-hover:text-[#1B4F8A] transition-colors">
                       {record.title}
@@ -393,22 +460,16 @@ export default function DashboardPage() {
                       </span>
                     </div>
                   </div>
-
-                  {/* Status badge */}
                   <span className={`flex-shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full border hidden sm:block ${
                     STATUS_STYLES[record.status] || 'text-gray-600 bg-gray-50 border-gray-200'
                   }`}>
                     {record.status?.replace(/_/g, ' ')}
                   </span>
-
-                  {/* Risk score */}
                   {record.riskScore != null && (
                     <span className={`flex-shrink-0 text-xs font-bold px-2.5 py-1 rounded-full border ${riskColour(record.riskScore)}`}>
                       {record.riskScore}
                     </span>
                   )}
-
-                  {/* Days left badge */}
                   <span className={`flex-shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full ${urgency.badge}`}>
                     {urgency.label}
                   </span>
