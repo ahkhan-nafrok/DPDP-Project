@@ -1,16 +1,14 @@
 // src/components/Layout.jsx
-// ─────────────────────────────────────────────────────────────────────────────
-// Wraps all authenticated pages with the Navbar and a max-width content area.
-// ─────────────────────────────────────────────────────────────────────────────
-
 import Navbar from './Navbar';
 
 export default function Layout({ children }) {
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen" style={{ background: '#f4f7fc' }}>
       <Navbar />
-      <main className="max-w-screen-xl mx-auto px-4 sm:px-6 py-6">
-        {children}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        <div className="animate-fade-up">
+          {children}
+        </div>
       </main>
     </div>
   );
