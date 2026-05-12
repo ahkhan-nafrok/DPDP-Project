@@ -1,21 +1,79 @@
 // src/components/StatusBadge.jsx
+
 const CONFIG = {
-  COMPLIANT:     { bg: 'bg-emerald-50',  text: 'text-emerald-700', border: 'border-emerald-200', dot: 'bg-emerald-500',  label: 'Compliant' },
-  NON_COMPLIANT: { bg: 'bg-red-50',      text: 'text-red-700',     border: 'border-red-200',     dot: 'bg-red-500',     label: 'Non-Compliant' },
-  IN_PROGRESS:   { bg: 'bg-blue-50',     text: 'text-blue-700',    border: 'border-blue-200',    dot: 'bg-blue-500',    label: 'In Progress' },
-  PENDING:       { bg: 'bg-amber-50',    text: 'text-amber-700',   border: 'border-amber-200',   dot: 'bg-amber-500',   label: 'Pending' },
+  COMPLIANT: {
+    label: 'Compliant',
+    bg:     'rgba(5,150,105,0.08)',
+    text:   '#065f46',
+    border: 'rgba(5,150,105,0.25)',
+    dot:    '#059669',
+    pulse:  false,
+  },
+  NON_COMPLIANT: {
+    label: 'Non-Compliant',
+    bg:     'rgba(220,38,38,0.08)',
+    text:   '#991b1b',
+    border: 'rgba(220,38,38,0.25)',
+    dot:    '#dc2626',
+    pulse:  true,
+  },
+  IN_PROGRESS: {
+    label: 'In Progress',
+    bg:     'rgba(27,79,138,0.08)',
+    text:   '#1e3a5f',
+    border: 'rgba(27,79,138,0.25)',
+    dot:    '#2563eb',
+    pulse:  true,
+  },
+  PENDING: {
+    label: 'Pending',
+    bg:     'rgba(217,119,6,0.08)',
+    text:   '#78350f',
+    border: 'rgba(217,119,6,0.25)',
+    dot:    '#d97706',
+    pulse:  false,
+  },
 };
 
 export default function StatusBadge({ status, size = 'md' }) {
-  const cfg = CONFIG[status] || { bg: 'bg-gray-50', text: 'text-gray-600', border: 'border-gray-200', dot: 'bg-gray-400', label: status };
-  const sizes = size === 'sm'
-    ? 'text-xs px-2 py-0.5 gap-1'
-    : 'text-sm px-3 py-1 gap-1.5';
-  const dotSize = size === 'sm' ? 'w-1.5 h-1.5' : 'w-2 h-2';
+  const cfg = CONFIG[status] || {
+    label: status || 'Unknown',
+    bg: 'rgba(122,144,176,0.08)',
+    text: '#3d5270',
+    border: 'rgba(122,144,176,0.25)',
+    dot: '#7a90b0',
+    pulse: false,
+  };
+
+  const pad   = size === 'sm' ? '3px 10px' : '5px 12px';
+  const fSize = size === 'sm' ? '11px' : '12px';
+  const dotSz = size === 'sm' ? '6px' : '7px';
 
   return (
-    <span className={`inline-flex items-center rounded-full border font-medium ${cfg.bg} ${cfg.text} ${cfg.border} ${sizes}`}>
-      <span className={`rounded-full flex-shrink-0 ${cfg.dot} ${dotSize}`} />
+    <span
+      className="inline-flex items-center gap-1.5 font-semibold rounded-full select-none"
+      style={{
+        background:  cfg.bg,
+        color:       cfg.text,
+        border:      `1px solid ${cfg.border}`,
+        padding:     pad,
+        fontSize:    fSize,
+        letterSpacing: '0.02em',
+      }}
+    >
+      <span className="relative flex-shrink-0" style={{ width: dotSz, height: dotSz }}>
+        {/* Animated ping for active states */}
+        {cfg.pulse && (
+          <span
+            className="absolute inset-0 rounded-full animate-ping opacity-60"
+            style={{ background: cfg.dot }}
+          />
+        )}
+        <span
+          className="relative block rounded-full"
+          style={{ width: dotSz, height: dotSz, background: cfg.dot }}
+        />
+      </span>
       {cfg.label}
     </span>
   );
